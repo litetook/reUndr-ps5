@@ -36,6 +36,7 @@ for name,sources in [('port_ui',['ps5/src/port_ui.c']),('xbe_check',['ps5/src/xb
         # hdpatch on the console (hd_textures.c), keyed and encrypted here with hashlib as tools/hdpatch does
         top=out/'hd-patch';shutil.rmtree(top,ignore_errors=True);(top/'hdpatch/files').mkdir(parents=True);(top/'hd').mkdir()
         (top/'hd/old.txt').write_text('previous pack')
+        (top/'hd/fmv').mkdir();(top/'hd/fmv/na_boot.fmv').write_bytes(b'movie')
         (top/'hd/manifest.bin').write_bytes(b'an older pack')  # a pack: moved aside, never deleted
         key=lambda src:hashlib.sha256(b'reUndr hdpatch 1\0'+src).digest()
         def fnv(b):
@@ -62,6 +63,7 @@ for name,sources in [('port_ui',['ps5/src/port_ui.c']),('xbe_check',['ps5/src/xb
             print(result.stdout+result.stderr,end='');result.check_returncode()
             baks=sorted(top.glob('hd.bak-*'))
             assert len(baks)==1 and (baks[0]/'old.txt').read_text()=='previous pack',baks
+            assert (top/'hd/fmv/na_boot.fmv').read_bytes()==b'movie' and not (baks[0]/'fmv').exists()
             assert (top/'hd'/names[0]).read_bytes()==image==(top/'hd'/names[2]).read_bytes() and not (top/'hd'/names[3]).exists()
             assert (top/'hd/manifest.bin').read_bytes()==(top/'hdpatch/manifest.bin').read_bytes()
             assert (top/'hd/hdpatch.id').read_text().upper()==hashlib.sha256((top/'hdpatch/index.bin').read_bytes()).hexdigest().upper()

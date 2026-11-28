@@ -175,6 +175,12 @@ static void patch_setup(const char *hd)
                 free(manifest); free(index); return;
             }
             fprintf(stderr,"[HD] patch: kept the previous %s as %s\n",hd,bak);
+            /* fmv/ holds the HD movies (fmv_replace.c), not pack files: it stays in hd */
+            char fmv_from[420],fmv_to[420];
+            snprintf(fmv_from,sizeof fmv_from,"%s/fmv",bak);
+            snprintf(fmv_to,sizeof fmv_to,"%s/fmv",hd);
+            if (!mkdir(hd,0777) && !rename(fmv_from,fmv_to))
+                fprintf(stderr,"[HD] patch: %s moved back into %s\n",fmv_from,hd);
         }
         if (mkdir(hd,0777) && errno!=EEXIST) manifest=(free(manifest),NULL);
         chmod(hd,0777);
