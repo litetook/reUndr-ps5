@@ -248,24 +248,25 @@ static int start(int movie,uint64_t data_offset,uint32_t w,uint32_t h)
     stop=done=idle=0;
     if (slot_bytes!=(size_t)w*h*4) { free_slots(); slot_bytes=(size_t)w*h*4; }
     if (!spare) spare=malloc(slot_bytes);
-    if (!spare) { free_slots(); return 0; }
+    if (!spare) return 0;  /* slots kept: handed may still be copied */
     for (unsigned i=0;i<RING;i++)
         if (handed && slots[i].pixels==handed) { slots[i].pixels=spare; spare=(uint8_t *)handed; }
     for (unsigned i=0;i<RING;i++) {
         if (!slots[i].pixels) slots[i].pixels=malloc(slot_bytes);
-        if (!slots[i].pixels) { free_slots(); return 0; }
+        if (!slots[i].pixels) return 0;  /* slots kept: handed may still be copied */
     }
     malloc_us=us_since(&t_start);
     open_us=first_us=packets=first_packets=0;
     first_pending=1;
-    if (pthread_create(&worker,NULL,run,NULL)) { free_slots(); return 0; }
+    if (pthread_create(&worker,NULL,run,NULL)) return 0;  /* slots kept: handed may still be copied */
     started=1;
     return 1;
 }
 
 int nfsu1_fmv_video_start(int movie,uint64_t data_offset,uint32_t w,uint32_t h)
 {
-    /* Only a head start: the game's thread never waits here. With the record thread
+    /* Only a head start: the game's thread never waits for the record thread here (it does
+     * wait while an earlier movie's decoder stops). With the record thread
      * inside nfsu1_fmv_video_frame (up to FIRST_WAIT_MS), or a movie of another size
      * (start() would free the frame the record thread holds), its next frame call
      * starts the decoder as before. */

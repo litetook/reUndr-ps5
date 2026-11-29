@@ -176,6 +176,13 @@ static void patch_setup(const char *hd)
         snprintf(from,sizeof from,"%s/manifest.bin",patch_dir);
         void *manifest=read_whole(from,&msize);
         if (!manifest) { fprintf(stderr,"[HD] patch: %s missing, hd folder left as it is\n",from); free(index); return; }
+        /* the header checks init() makes: a manifest it would refuse leaves the pack where it is */
+        const uint32_t *mh=manifest;
+        if (msize<16 || memcmp(mh,"NHDX",4) || mh[1]!=1 || mh[2]!=index[2] || mh[2]>4096
+            || mh[3]!=sizeof(NfsHdTexture) || msize!=16+(size_t)mh[2]*sizeof(NfsHdTexture)) {
+            fprintf(stderr,"[HD] patch: %s does not match its index, hd folder left as it is\n",from);
+            free(manifest); free(index); return;
+        }
         /* only a pack is moved aside: a folder with its manifest or an earlier patch's id */
         if (exists(hd,"manifest.bin") || exists(hd,"hdpatch.id")) {
             char bak[400],stamp[32];
@@ -568,7 +575,7 @@ void nfsu1_hd_patch_prepare(const char *game,void (*progress)(unsigned percent))
     preparing=1;
     if (!initialized) init();
     preparing=0;
-    if (patch && game) {
+    if (patch && count && game) {
         char path[400],done[65]={0};
         snprintf(path,sizeof path,"%s/hdpatch.done",root);
         FILE *f=fopen(path,"rb");

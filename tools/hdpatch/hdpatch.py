@@ -124,6 +124,8 @@ def make(a):
     outside_repo(a.out)
     a.out.mkdir(parents=True, exist_ok=True)
     manifest, recs = read_manifest(a.pack)
+    if len(recs) > 4096:  # hd_textures.c init() loads no manifest with more records
+        raise SystemExit(f'{a.pack}: {len(recs)} records, the game loads at most 4096')
     sources = find_sources(a.game, recs)
     files, missing = {}, []
     for i, r in enumerate(recs):

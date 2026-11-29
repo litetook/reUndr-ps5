@@ -120,3 +120,12 @@ for name,sources in [('port_ui',['ps5/src/port_ui.c']),('xbe_check',['ps5/src/xb
             assert (top/'hd/hdpatch.done').read_text()==(top/'hd/hdpatch.id').read_text()
             assert ('HD prepare: progress 0' in result.stdout)==(run==2),result.stdout   # the second start does not read the game
         print('HD prepare: DXT, P8 and JDLZ textures and a release copy open at the start; the second start waits for nothing')
+        # a patch whose manifest does not match its index (3 records, index 4): the pack stays, no walk
+        bad=out/'hd-badpatch';shutil.rmtree(bad,ignore_errors=True);shutil.copytree(top/'hdpatch',bad/'hdpatch');(bad/'hd').mkdir()
+        (bad/'hd/manifest.bin').write_bytes(b'an older pack')
+        (bad/'hdpatch/manifest.bin').write_bytes(struct.pack('<4sIII',b'NHDX',1,3,84)+recs[:3*84])
+        result=subprocess.run([str(binary),'prepare',str(top/'game')],capture_output=True,text=True,timeout=25,env=dict(os.environ,NFSU1_HD_DIR=str(bad/'hd')))
+        print(result.stdout+result.stderr,end='');result.check_returncode()
+        assert (bad/'hd/manifest.bin').read_bytes()==b'an older pack' and not list(bad.glob('hd.bak-*')) and not (bad/'hd/hdpatch.id').exists()
+        assert 'HD prepare: progress 0' in result.stdout and 'does not match its index' in result.stderr,result.stdout+result.stderr
+        print('HD patch: a manifest that does not match its index leaves the pack as it is')
