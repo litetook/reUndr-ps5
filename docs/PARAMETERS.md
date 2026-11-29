@@ -1,7 +1,7 @@
 # Switches added or used by the performance and graphics changes
 
 All of these are opt-in except `RECOMP_FAST_TIME`, `RECOMP_VK_THREAD` and `NFSU2_FPS_CAP=120`, which
-the PS5 build turns on by default. With nothing set, every other switch keeps the original behaviour. Set them as `KEY=VALUE`
+the PS5 build turns on by default, and `RECOMP_FOG_X`, a translation fix that is on everywhere. With nothing set, every other switch keeps the original behaviour. Set them as `KEY=VALUE`
 lines in `/data/reUndr/nfsu1_env.txt`; they are read once at start. Values outside the listed
 range fall back to the default unless the row says otherwise.
 
@@ -47,6 +47,7 @@ they draw that exact pass.
 | `RECOMP_FLARE_GLARE_LENGTH` | 20 | same | Streak length in the game's own 640x480 pixels (the look does not change with the render scale). | none | Taste. |
 | `RECOMP_FLARE_GLARE_HALO` | 0.3 | same | Halo brightness. | none | Taste. |
 | `RECOMP_FLARE_GLARE_RADIUS` | 5 | same | Halo radius in the game's pixels. | none | Taste. |
+| `RECOMP_FLARE_GLARE_PREFILTER` | 1 (on) | 0, 1 | With `RECOMP_FLARE_GLARE` on: the hot texels of the trail are first averaged over each of the game's pixels into a 640x480 image, and the streaks and halo are taken from that. Without it the taps (a game pixel or more apart) read the full-scale trail, so a lamp's glint a few pixels wide fell between taps on one frame and not the next: street-lamp reflections flickered as the car moved. 0: the taps read the trail directly. | One small extra pass at flip (not measured on its own). | Only for A/B. |
 
 ## Image quality
 
@@ -55,13 +56,14 @@ they draw that exact pass.
 | `RECOMP_VK_CUBE_UP` | 1 (off) | 1-4 (clamped) | The six faces of the car reflection cube map are rendered at m times the render scale instead of 1x: sharper reflections on the car bodies. The next frame after a cube is first seen rebuilds its faces. Boot line `[VK] reflection cube faces at ...`. | 1.5: ~+1 ms GPU at 4K (estimate); 2: ~+2.4 ms (estimate). Memory at 2: faces 42 MB + cube 75 MB. | 1.5 is what the test console used. |
 | `RECOMP_VK_SSAA` | 1 (off) | 1-2 (clamped) | Every surface is rendered at k times the render scale and the present pass filters it down (4 bilinear taps; below 2:1 with FXAA on, FXAA per tap). | Estimated from pixel count at 4K: 1.5 -> ~7.4 ms GPU (peak ~10.4), 2 -> ~13 ms (peak ~18, over budget). Memory at 4K and 1.5: ~170 MB for the main colour + depth. | **Never run on a PS5**, only on a Linux host. Try 1.33-1.5 at 4K if the GPU has room; not needed for the look described in GRAPHICS.md. |
 | `RECOMP_VK_LOD_BIAS` | -0.25 (existing) | any float | Mip bias of mipmapped textures; lower is sharper. | none | The test console used 0, which shimmered less on fine textures. |
+| `RECOMP_FOG_X` | 1 (on) | 0, 1 | Vertex shader translation: on the NV2A a write to `oFog` under any mask lands in `oFog.x`, the component the fixed epilogue passes on (as in xemu). NFSU1 writes only `oFog.w` in 35 of its 51 race vertex programs, so those had no fog at all; now the distance fog is drawn as on the Xbox. 0: the old translation. | none | 0 only for A/B. |
 
 ## HD texture packs
 
 | Switch | Default | Values | What it does | Cost | When to change |
 |---|---|---|---|---|---|
 | `NFSU1_HD_DIR` | `hd` beside the game folder (existing), e.g. `/data/reUndr/hd`; else `/app0/hd` | a folder | Where `manifest.bin` and the replacement files are read from. Only one pack is loaded. | - | Only if the pack is somewhere else. |
-| `NFSU1_HD_PRELOAD` | 0 (off) | 0, 1 | Reads every NHD2 (`.dxtc`) file of the pack into RAM on a background thread at start, so a texture first seen in a race costs a memory copy instead of a disk read inside the frame. Log: `[HD] Preloaded N files, M MB`. | RAM equal to the pack's `.dxtc` files (533 MB for the full pack described in HD_PACK_WORKFLOW.md). | Turn on with any large pack. |
+| `NFSU1_HD_PRELOAD` | 0 (off) | 0, 1 | Reads every file of the pack (NHD2 `.dxtc` and the NHD1 UI art) into RAM on a background thread at start, so a texture first seen in a menu or a race costs a memory copy instead of a disk read inside the frame (a 2048x2048 NHD1 read inside the frame was a 180 ms hitch on the PS5). Records that share a file share one copy. Log: `[HD] Preloaded N files, M MB`. | RAM equal to the pack's files (533 MB of `.dxtc` for the full pack described in HD_PACK_WORKFLOW.md, plus its NHD1 files). | Turn on with any large pack. |
 | `NFSU1_HD_P8` | 0 (off) | 0, 1 | Also looks up palettised P8 (0x0B) textures in the pack, keyed by the index bytes plus the palette in use; a changed palette (paint, blinking) never matches, so the game's own texture is used. | One hash of the indices and palette when a P8 texture's cache entry changes (cost on the console not measured). | Turn on when the pack has P8 entries (road surface, foliage, many props). |
 | `NFSU1_HD_DUMP` | unset (existing) | a folder | Writes each texture of 128x128 or more that has no replacement once, to see what a screen is made of. With `NFSU1_HD_P8=1` P8 textures are dumped too. | Disk writes while on. | Only for making packs. |
 | `NFSU1_HD` | 1 (existing) | 0, 1 | 0 turns all HD replacements off. | - | A/B against the original textures. |

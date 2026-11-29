@@ -21,8 +21,10 @@ static NfsHdTexture *entries;
 static uint32_t count;
 static int initialized;
 static char root[256];
-/* NFSU1_HD_PRELOAD=1: a background thread reads every NHD2 file into RAM
- * once, so a texture first seen in a race costs a memcpy, not a disk read. */
+/* NFSU1_HD_PRELOAD=1: a background thread reads every pack file (NHD2 and the
+ * NHD1 UI art) into RAM once, so a texture first seen in a menu or a race costs a
+ * memcpy, not a disk read (a 2048x2048 NHD1 read in the frame = 180 ms spike on
+ * a PS5). Records sharing a file share one copy. */
 typedef struct { void *pixels; NfsHdPixels info; } Resident;
 static Resident *resident;
 static uint32_t resident_count;
@@ -35,7 +37,17 @@ static void *preload(void *unused)
     for (uint32_t i=0;i<count;i++) {
         NfsHdPixels info;
         void *p;
-        if (strcmp(entries[i].file+32,".dxtc") || !(p=read_pixels(&entries[i],&info))) continue;
+        uint32_t j;
+        for (j=0;j<i && (strcmp(entries[j].file,entries[i].file) || entries[j].width!=entries[i].width
+                         || entries[j].height!=entries[i].height);j++) ;
+        if (j<i) {                       /* same file as an earlier record: share it */
+            if (!(p=__atomic_load_n(&resident[j].pixels,__ATOMIC_ACQUIRE))) continue;
+            resident[i].info=resident[j].info;
+            __atomic_store_n(&resident[i].pixels,p,__ATOMIC_RELEASE);
+            __atomic_add_fetch(&resident_count,1,__ATOMIC_RELAXED);
+            continue;
+        }
+        if (!(p=read_pixels(&entries[i],&info))) continue;
         resident[i].info=info;
         __atomic_store_n(&resident[i].pixels,p,__ATOMIC_RELEASE);
         __atomic_add_fetch(&resident_count,1,__ATOMIC_RELAXED);

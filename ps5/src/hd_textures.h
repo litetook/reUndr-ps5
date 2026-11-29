@@ -25,6 +25,6 @@ void *nfsu1_hd_load(const NfsHdTexture *texture, NfsHdPixels *info);
  * texture packs of the game folder; progress (may be NULL) gets 0..100 while it reads them.
  * Once done (hd/hdpatch.done) it returns at once. Then preload (NFSU1_HD_PRELOAD=1) starts. */
 void nfsu1_hd_patch_prepare(const char *game, void (*progress)(unsigned percent));
-/* NHD2 files held in RAM so far (NFSU1_HD_PRELOAD=1). */
+/* Records whose file is held in RAM so far (NFSU1_HD_PRELOAD=1; NHD1 and NHD2). */
 uint32_t nfsu1_hd_preloaded(void);
 #endif

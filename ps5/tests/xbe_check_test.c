@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "xbe_check.h"
 #include "sha256.h"
 #include <assert.h>

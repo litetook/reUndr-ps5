@@ -1,6 +1,7 @@
 #include "fmv_replace.h"
 #include "fmv_video.h"
 #include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +76,54 @@ static void test_movie(void)
     puts("fmv movie ok");
 }
 
+/* The game's thread opens movies (and starts the decoder) while the record thread
+ * takes frames: no race, and a frame handed out stays readable. */
+static void *reopen(void *unused)
+{
+    (void)unused;
+    for (int i=0;i<40;i++) { nfsu1_fmv_movie(MOVIE("video.mad")); usleep(500); }
+    return NULL;
+}
+
+static void test_threads(void)
+{
+    pthread_t t;
+    assert(!pthread_create(&t,NULL,reopen,NULL));
+    for (int i=0;i<400;i++) {
+        NfsFmvFrame frame;
+        if (!nfsu1_fmv_find(AV1_HASH(i%AV1_FRAMES),AV1_SOURCE,AV1_SOURCE,&frame)) continue;
+        const unsigned char *pixels=nfsu1_fmv_load(&frame);
+        if (!pixels) continue;
+        unsigned char keep[AV1_SIZE*4];
+        memcpy(keep,pixels,sizeof keep);
+        usleep(300);
+        assert(pixels[3]==255 && !memcmp(keep,pixels,sizeof keep));   /* not rewritten meanwhile */
+    }
+    assert(!pthread_join(t,NULL));
+    nfsu1_fmv_video_stop();
+    puts("fmv threads ok");
+}
+
+static void *open_big(void *unused) { (void)unused; nfsu1_fmv_movie(MOVIE("big.mad")); return NULL; }
+
+/* A movie of another size opened on the game's thread must not free the frame the
+ * record thread holds (ASan reports the read below if it does). */
+static void test_resize(void)
+{
+    nfsu1_fmv_movie(MOVIE("video.mad"));
+    NfsFmvFrame frame;
+    assert(nfsu1_fmv_find(AV1_HASH(0),AV1_SOURCE,AV1_SOURCE,&frame));
+    const unsigned char *pixels=nfsu1_fmv_load(&frame);
+    assert(pixels);
+    pthread_t t;
+    assert(!pthread_create(&t,NULL,open_big,NULL) && !pthread_join(t,NULL));
+    unsigned sum=0;
+    for (unsigned i=0;i<AV1_SIZE*AV1_SIZE*4;i++) sum+=pixels[i];
+    assert(sum && pixels[3]==255);
+    nfsu1_fmv_video_stop();
+    puts("fmv resize ok");
+}
+
 int main(int argc,char **argv)
 {
     int invalid=argc>1 && !strcmp(argv[1],"invalid");
@@ -86,6 +135,12 @@ int main(int argc,char **argv)
     write_pack(NFS_HD_ROOT "/fmv/old.fmv","NFMV",1,0x30000);
     if (invalid) write_pack(NFS_HD_ROOT "/fmv/video.fmv","BAD!",2,AV1_HASH(0));
     else write_pack(NFS_HD_ROOT "/fmv/video.fmv","NFMV",2,AV1_HASH(0));
+    write_pack(NFS_HD_ROOT "/fmv/big.fmv","NFMV",2,0x40000);
+    {   /* the same stream announced at twice the size: only the decoder start matters */
+        FILE *b=fopen(NFS_HD_ROOT "/fmv/big.fmv","r+b");assert(b);
+        const uint32_t big[4]={AV1_SIZE*2,AV1_SIZE*2,AV1_FRAMES,AV1_SIZE*AV1_SIZE*16};
+        fseek(b,16,SEEK_SET);fwrite(big,sizeof big,1,b);fclose(b);
+    }
     NfsFmvFrame frame;
     if (invalid) {
         nfsu1_fmv_movie(MOVIE("video.mad"));
@@ -105,6 +160,8 @@ int main(int argc,char **argv)
     assert(!nfsu1_fmv_find(AV1_HASH(0),8,8,&frame));
     assert(!nfsu1_fmv_find(0x20000,AV1_SOURCE,AV1_SOURCE,&frame));      /* another movie's pack */
     test_movie();
+    test_threads();
+    test_resize();
     nfsu1_fmv_movie(MOVIE("outside.mad"));
     assert(nfsu1_fmv_find(0x20000,AV1_SOURCE,AV1_SOURCE,&frame));       /* a pack kept outside the app */
     assert(nfsu1_fmv_load(&frame));

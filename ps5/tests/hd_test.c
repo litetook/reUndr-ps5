@@ -106,12 +106,15 @@ int main(int argc,char **argv)
     assert(found && found->width==8 && found2 && found2->width==8);
     NfsHdPixels info;
     if (preload) {
-        for (int i=0;i<2000 && nfsu1_hd_preloaded()<1;i++) nanosleep(&(struct timespec){0,1000000},NULL);
-        assert(nfsu1_hd_preloaded()==1);         /* the NHD2 file only */
+        for (int i=0;i<2000 && nfsu1_hd_preloaded()<3;i++) nanosleep(&(struct timespec){0,1000000},NULL);
+        assert(nfsu1_hd_preloaded()==3);         /* NHD2, NHD1 and the P8 record sharing the NHD1 file */
         char path[256];snprintf(path,sizeof path,NFS_HD_ROOT "/%s",entries[1].file);remove(path);
+        snprintf(path,sizeof path,NFS_HD_ROOT "/%s",entries[0].file);remove(path);
         void *ram=nfsu1_hd_load(found2,&info);
         assert(ram && info.color==0x0C && info.levels==2 && info.bytes==40 && !memcmp(ram,bc+24,40));free(ram);
-        puts("HD preload: NHD2 served from RAM after its file was removed");
+        ram=nfsu1_hd_load(found,&info);
+        assert(ram && info.color==0 && info.levels==1 && info.bytes==256 && !memcmp(ram,image+16,256));free(ram);
+        puts("HD preload: NHD2 and NHD1 served from RAM after their files were removed");
         return 0;
     }
     assert(!nfsu1_hd_find(source,12,8,4,8,0x1234));

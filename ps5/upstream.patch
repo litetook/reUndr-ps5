@@ -106,7 +106,7 @@ index ad4c36c..d44c6e0 100644
  
      g_esp = XBOX_STACK_TOP;
 diff --git a/src/recomp_manual.c b/src/recomp_manual.c
-index 04dc96a..8ec8db6 100644
+index 04dc96a..0721c76 100644
 --- a/src/recomp_manual.c
 +++ b/src/recomp_manual.c
 @@ -18,12 +18,16 @@
@@ -155,8 +155,7 @@ index 04dc96a..8ec8db6 100644
 +        int v = e ? atoi(e) : 60;
 +        s_fps = v == 30 || v == 120 ? v : 60;
 +        fprintf(stderr, "[fps] cap: %d (NFSU2_FPS_CAP)\n", s_fps);
-     }
--    return v;
++    }
 +    return s_fps;
 +}
 +#ifdef NFSU1_PS5
@@ -206,7 +205,8 @@ index 04dc96a..8ec8db6 100644
 +        fprintf(stderr, "[fps] %d fps on a %.3f Hz output%s\n", f, nfsu1_ps5_output_mhz / 1000.0,
 +                rate ? ", each flip >= 2 vblanks" : "");
 +        wsi_videoout_set_flip_rate(rate);
-+    }
+     }
+-    return v;
 +#endif
  }
  extern void nv2a_pb_trap_unlock(void);
@@ -1091,7 +1091,37 @@ index 04dc96a..8ec8db6 100644
      if (s_refl) {
          sub_00016050_gen();
          return;
-@@ -951,6 +1419,8 @@ static uint32_t s_menu_size_user;       /* bits the slider last stored */
+@@ -941,16 +1409,37 @@ void sub_00016050(void)
+  * strip of the previous frame (the garage car) shows there; movies get
+  * borders. A handheld or a modern TV has no overscan, so the default is
+  * taken as 1.0: before each FE frame 0.92 becomes 1.0 unless the slider
+- * (sub_000C1860, Menu Size's row input) set it this session. */
++ * (sub_000C1860, Menu Size's row input) set it this session.
++ * A Menu Size the player chose (0.872, for one) still
++ * shrank the loading screen and the race showed at its sides: while it is
++ * up the FE frame is drawn at 1.0 and the player's value is put back for
++ * the menus. Up = game flow 4 (loading from the front end), or Loading.fng
++ * open: Restart Race reloads with the flow still 6, and the
++ * game asks sub_000DC320 before it pushes the package (0x31E76). */
+ #define NFSU1_MENU_SIZE 0x00295B00u
+ 
+ extern void sub_00016460_gen(void);
++extern void sub_000DC320(void);
++#define FNG_LOADING 0x001F4BDCu         /* "Loading.fng" in the XBE */
++
++static int loading_screen_up(void)
++{
++    if (MEM32(NFSU1_GAMEFLOW_STATE) == 4)
++        return 1;
++    PUSH32(esp, FNG_LOADING);           /* sub_000DC320(name), cdecl, al */
++    PUSH32(esp, 0x000C0C83u);           /* return VA: int3 padding, never run */
++    sub_000DC320();
++    esp += 4;
++    return (eax & 0xFFu) != 0;
++}
+ extern void sub_000C1860_gen(void);
+ static uint32_t s_menu_size_user;       /* bits the slider last stored */
+ 
  void sub_00016460(void)
  {
      uint32_t v = MEM32(NFSU1_MENU_SIZE);
@@ -1100,7 +1130,29 @@ index 04dc96a..8ec8db6 100644
      int previous = s_ui_aspect_active;
      float f;
  
-@@ -1063,7 +1533,7 @@ void sub_0011BC20(void)
+@@ -958,7 +1447,20 @@ void sub_00016460(void)
+     if (v != s_menu_size_user && f > 0.919f && f < 0.921f)
+         MEM32(NFSU1_MENU_SIZE) = 0x3F800000u;   /* 1.0f */
+     s_ui_aspect_active = hud_wide_on() && MEM32(NFSU1_GAMEFLOW_STATE) == 6;
+-    sub_00016460_gen();
++    if (loading_screen_up()) {
++        uint32_t keep = MEM32(NFSU1_MENU_SIZE);
++        static int logged;
++        if (!logged && keep != 0x3F800000u) {
++            memcpy(&f, &keep, 4);
++            fprintf(stderr, "[menu] loading screen at Menu Size 1.0 (menus keep %.3f)\n", f);
++            logged = 1;
++        }
++        MEM32(NFSU1_MENU_SIZE) = 0x3F800000u;
++        sub_00016460_gen();
++        MEM32(NFSU1_MENU_SIZE) = keep;
++    } else {
++        sub_00016460_gen();
++    }
+     s_ui_aspect_active = previous;
+ }
+ 
+@@ -1063,7 +1565,7 @@ void sub_0011BC20(void)
  #define MAIN_MSG_LOAD       0xFEDCBA03u     /* dialog B's Load */
  #define LOGIN_MSG_YES       0x12312300u
  #define LOGIN_STATE_LIST    0x000BD7E0u
@@ -1109,7 +1161,7 @@ index 04dc96a..8ec8db6 100644
  
  enum { AL_OFF, AL_MAIN, AL_LIST, AL_CONFIRM };
  static int s_al_stage, s_al_checked;
-@@ -1074,7 +1544,7 @@ static char s_al_name[32];              /* newest save's profile */
+@@ -1074,7 +1576,7 @@ static char s_al_name[32];              /* newest save's profile */
   * many there are. */
  static int autoload_find_save(void)
  {
@@ -1118,7 +1170,7 @@ index 04dc96a..8ec8db6 100644
      char dir[600], sub[700], path[800];
      struct dirent *u, *s, *f;
      DIR *du, *ds, *df;
-@@ -1089,7 +1559,7 @@ static int autoload_find_save(void)
+@@ -1089,7 +1591,7 @@ static int autoload_find_save(void)
      if (!(du = opendir(game)))
          return 0;
      while ((u = readdir(du))) {                 /* UDATA, any case */
@@ -1127,7 +1179,7 @@ index 04dc96a..8ec8db6 100644
              continue;
          snprintf(dir, sizeof dir, "%s/%s/45410047", game, u->d_name);
          if (!(ds = opendir(dir)))
-@@ -1277,15 +1747,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
+@@ -1277,15 +1779,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
       * if (xbox_va == 0x000ABCDE) return fixed_sub_000ABCDE;
       */
  
@@ -1843,6 +1895,53 @@ index 8cbe820..a67c86c 100644
      if (g_span_base) {
          VirtualFree(g_span_base, g_span_size, MEM_RELEASE);
          g_span_base = NULL;
+diff --git a/xboxrecomp/src/nv2a_gl/gl_vsh.c b/xboxrecomp/src/nv2a_gl/gl_vsh.c
+index 921b2ac..9456bcc 100644
+--- a/xboxrecomp/src/nv2a_gl/gl_vsh.c
++++ b/xboxrecomp/src/nv2a_gl/gl_vsh.c
+@@ -19,6 +19,7 @@
+  * alike (y_ndc = 2y/H - 1), so a surface later sampled as a texture needs no
+  * flip; only presentation flips.
+  */
++#include <stdlib.h>
+ #include "gl_vsh.h"
+ 
+ #include <stdarg.h>
+@@ -125,6 +126,20 @@ static void write_masked(Out *o, const char *dst, uint32_t mask, const char *val
+     emit(o, "        %s%s = (%s)%s;\n", dst, m, val, m);
+ }
+ 
++/* NV2A: a write to oFog under any mask lands in oFog.x, the component the
++ * epilogue passes on (xemu vsh-prog.c fog_mask_str). NFSU1 writes oFog.w only
++ * in 35 of its 51 race programs; read as .w-stays-in-.w they had no fog at
++ * all. RECOMP_FOG_X=0 restores the old translation. */
++static int fog_to_x(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *e = getenv("RECOMP_FOG_X");
++        on = !(e && e[0] == '0' && !e[1]);
++    }
++    return on;
++}
++
+ static const char *const s_out_names[13] = {
+     "oPos", "o1", "o2", "oD0", "oD1", "oFog", "oPts", "oB0", "oB1",
+     "oT0", "oT1", "oT2", "oT3",
+@@ -212,7 +227,12 @@ int nv2a_gl_vsh_program(const uint32_t (*prog)[4], uint32_t slots,
+             const char *val = f(t, 3, 2, 1) ? "l" : "m";
+             uint32_t addr = f(t, 3, 3, 8);
+             if (f(t, 3, 11, 1)) {
+-                if (addr < 13)
++                if (addr == 5 && fog_to_x()) {
++                    int i = 0;
++                    while (!(omask & (8u >> i)))    /* first masked of x, y, z, w */
++                        i++;
++                    emit(&o, "        oFog.x = %s.%c;\n", val, s_swz[i]);
++                } else if (addr < 13)
+                     write_masked(&o, s_out_names[addr], omask, val);
+             } else {
+                 char dst[48];
 diff --git a/xboxrecomp/src/nv2a_vk/flare_fix.h b/xboxrecomp/src/nv2a_vk/flare_fix.h
 new file mode 100644
 index 0000000..c4f9693
@@ -2023,10 +2122,10 @@ index 0000000..c4f9693
 +#endif
 diff --git a/xboxrecomp/src/nv2a_vk/flare_glare.h b/xboxrecomp/src/nv2a_vk/flare_glare.h
 new file mode 100644
-index 0000000..67229f7
+index 0000000..4b95cd2
 --- /dev/null
 +++ b/xboxrecomp/src/nv2a_vk/flare_glare.h
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,379 @@
 +/* FLARE_FIX -- RECOMP_FLARE_GLARE=1 (default 0): a soft warm glare around
 + * the bright lights only.
 + *
@@ -2054,6 +2153,17 @@ index 0000000..67229f7
 + *   RECOMP_FLARE_GLARE_HALO      halo, 0.3
 + *   RECOMP_FLARE_GLARE_RADIUS    halo radius, title pixels, 5
 + *   RECOMP_FLARE_GLARE_THRESHOLD trail brightness that starts to glare, 0.2
++ *   RECOMP_FLARE_GLARE_PREFILTER 1 (default): first average the hot texels
++ *                                over each title pixel into a title-size image,
++ *                                then take the 40 taps from it. 0: taps read the
++ *                                full-scale trail directly (the first version).
++ *
++ * Why the prefilter: the taps are a title pixel or more apart, the trail is
++ * k times larger (4.5 at 4K), so a lamp's glint a few image pixels wide on
++ * the wet road or the body fell between taps on one frame and on one the
++ * next: the glare blinked as the car moved (seen on a PS5:
++ * reflections of the street lamps flicker). Averaged first, a glint adds its share to
++ * the title pixel it is in, wherever it sits inside it.
 + * Included after present_fxaa in nv2a_vk.c (uses its statics). */
 +#ifndef FLARE_GLARE_H
 +#define FLARE_GLARE_H
@@ -2061,14 +2171,14 @@ index 0000000..67229f7
 +static const char s_fg_fs[] =
 +    "#version 450\n"
 +    "layout(set = 0, binding = 0) uniform sampler2D trail;\n"
-+    "layout(push_constant) uniform P { vec4 a; vec4 b; } pc;\n"   /* a: px, strength, length; b: threshold, halo, radius */
++    "layout(push_constant) uniform P { vec4 a; vec4 b; vec4 c; } pc;\n"   /* a: px, strength, length; b: threshold, halo, radius; c: 1/pw, 1/ph, n */
 +    "layout(location = 0) out vec4 o;\n"
 +    "vec3 hot(vec2 uv) {\n"
 +    "    vec3 c = textureLod(trail, uv, 0.0).rgb;\n"
 +    "    return c * smoothstep(pc.b.x, 1.0, max(c.r, max(c.g, c.b)));\n"
 +    "}\n"
 +    "void main() {\n"
-+    "    vec2 uv = gl_FragCoord.xy / vec2(textureSize(trail, 0));\n"
++    "    vec2 uv = gl_FragCoord.xy * pc.c.xy;\n"
 +    "    vec2 px = pc.a.xy;\n"
 +    "    const vec2 D[4] = vec2[](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));\n"
 +    "    vec3 s = vec3(0.0), h = vec3(0.0);\n"
@@ -2086,6 +2196,44 @@ index 0000000..67229f7
 +    "    o = vec4(g * vec3(1.0, 0.95, 0.8), 0.0);\n"
 +    "}\n";
 +
++/* RECOMP_FLARE_GLARE_PREFILTER: the pass that makes that image: one output texel per title pixel,
++ * the mean of hot() over an n x n grid inside it (n = the render scale,
++ * rounded up, so neighbouring samples are under an image pixel apart). */
++static const char s_fg_hot_fs[] =
++    "#version 450\n"
++    "layout(set = 0, binding = 0) uniform sampler2D trail;\n"
++    "layout(push_constant) uniform P { vec4 a; vec4 b; vec4 c; } pc;\n"
++    "layout(location = 0) out vec4 o;\n"
++    "void main() {\n"
++    "    vec2 base = floor(gl_FragCoord.xy) * pc.a.xy;\n"
++    "    int n = int(pc.c.z);\n"
++    "    vec3 acc = vec3(0.0);\n"
++    "    for (int y = 0; y < n; y++)\n"
++    "        for (int x = 0; x < n; x++) {\n"
++    "            vec3 c = textureLod(trail, base + (vec2(x, y) + 0.5) / float(n) * pc.a.xy, 0.0).rgb;\n"
++    "            acc += c * smoothstep(pc.b.x, 1.0, max(c.r, max(c.g, c.b)));\n"
++    "        }\n"
++    "    o = vec4(acc / float(n * n), 1.0);\n"
++    "}\n";
++
++/* ... and the main pass with hot() reading that image as is. */
++static const char *fg_fs_pf(void)
++{
++    static char buf[sizeof s_fg_fs + 64];
++    static const char *const from = "return c * smoothstep(pc.b.x, 1.0, max(c.r, max(c.g, c.b)));";
++    const char *at;
++    size_t n;
++    if (buf[0])
++        return buf;
++    at = strstr(s_fg_fs, from);
++    if (!at)
++        return NULL;
++    n = (size_t)(at - s_fg_fs);
++    memcpy(buf, s_fg_fs, n);
++    snprintf(buf + n, sizeof buf - n, "return c;%s", at + strlen(from));
++    return buf;
++}
++
 +static float flare_glare_env(const char *name, float def)
 +{
 +    const char *e = getenv(name);
@@ -2093,16 +2241,18 @@ index 0000000..67229f7
 +    return v >= 0.0f && v < 1000.0f ? v : def;
 +}
 +
-+static VkPipeline flare_glare_pipe(VkPipelineLayout *lay)
++static VkPipeline flare_glare_pipe(VkPipelineLayout *lay, int variant)
 +{
 +    static VkDescriptorSetLayout dsl;
 +    static VkPipelineLayout pl;
-+    static VkPipeline pipe;
-+    static int failed;
++    static VkPipeline pipes[3];
++    static int fails[3];
++    VkPipeline pipe;
++    int failed;
 +    VkDescriptorSetLayoutBinding bd = { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 +                                        VK_SHADER_STAGE_FRAGMENT_BIT, NULL };
 +    VkDescriptorSetLayoutCreateInfo lci = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-+    VkPushConstantRange pr = { VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32 };
++    VkPushConstantRange pr = { VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48 };
 +    VkPipelineLayoutCreateInfo pli = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
 +    VkGraphicsPipelineCreateInfo ci = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
 +    VkPipelineShaderStageCreateInfo st[2];
@@ -2120,9 +2270,12 @@ index 0000000..67229f7
 +    VkShaderModule vs, fs;
 +
 +    *lay = pl;
-+    if (pipe || failed)
-+        return pipe;
-+    failed = 1;
++    if (pipes[variant] || fails[variant])
++        return pipes[variant];
++    fails[variant] = 1;
++    pipe = VK_NULL_HANDLE;
++    if (pl)
++        goto have_layout;
 +    lci.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
 +    lci.bindingCount = 1;
 +    lci.pBindings = &bd;
@@ -2132,10 +2285,18 @@ index 0000000..67229f7
 +    pli.pSetLayouts = &dsl;
 +    pli.pushConstantRangeCount = 1;
 +    pli.pPushConstantRanges = &pr;
-+    if (vkCreatePipelineLayout(s_dev, &pli, NULL, &pl) != VK_SUCCESS)
++    if (vkCreatePipelineLayout(s_dev, &pli, NULL, &pl) != VK_SUCCESS) {
++        pl = VK_NULL_HANDLE;
 +        return VK_NULL_HANDLE;
-+    vs = compile(GLSLANG_STAGE_VERTEX, s_pp_vs);
-+    fs = compile(GLSLANG_STAGE_FRAGMENT, s_fg_fs);
++    }
++have_layout:
++    {
++        const char *src = variant == 2 ? s_fg_hot_fs : variant == 1 ? fg_fs_pf() : s_fg_fs;
++        if (!src)
++            return VK_NULL_HANDLE;
++        vs = compile(GLSLANG_STAGE_VERTEX, s_pp_vs);
++        fs = compile(GLSLANG_STAGE_FRAGMENT, src);
++    }
 +    if (vs && fs) {
 +        memset(st, 0, sizeof st);
 +        st[0].sType = st[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -2151,7 +2312,7 @@ index 0000000..67229f7
 +        rs.lineWidth = 1.0f;
 +        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 +        memset(&ba, 0, sizeof ba);
-+        ba.blendEnable = VK_TRUE;
++        ba.blendEnable = variant == 2 ? VK_FALSE : VK_TRUE;
 +        ba.srcColorBlendFactor = ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
 +        ba.colorBlendOp = VK_BLEND_OP_ADD;
 +        ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
@@ -2181,8 +2342,10 @@ index 0000000..67229f7
 +    if (vs) vkDestroyShaderModule(s_dev, vs, NULL);
 +    if (fs) vkDestroyShaderModule(s_dev, fs, NULL);
 +    if (!pipe)
-+        LOGE("[flare] glare pipeline failed; glare off\n");
++        LOGE("[flare] glare pipeline %d failed\n", variant);
 +    failed = !pipe;
++    fails[variant] = failed;
++    pipes[variant] = pipe;
 +    *lay = pl;
 +    return pipe;
 +}
@@ -2190,8 +2353,15 @@ index 0000000..67229f7
 +/* At flip, s = the surface about to be presented (or dumped). */
 +static void flare_glare(VkSurf *s)
 +{
-+    static float pc[8];
++    static float pc[12];
 +    static VkSampler smp;
++    static int prefilter = -1;
++    static VkImage hi;
++    static VkImageView hv;
++    static VkDeviceMemory hm;
++    static uint32_t hw, hh;
++    int pf;
++    float kx, ky, k;
 +    VkPipelineLayout lay;
 +    VkPipeline pipe;
 +    VkSurf *t;
@@ -2209,9 +2379,8 @@ index 0000000..67229f7
 +    t = surf_find(s_ff_trail_va);
 +    if (!t || t == s || t->w != s->w || t->h != s->h)
 +        return;
-+    pipe = flare_glare_pipe(&lay);
-+    if (!pipe)
-+        return;
++    if (prefilter < 0)
++        prefilter = flare_glare_env("RECOMP_FLARE_GLARE_PREFILTER", 1.0f) != 0.0f;
 +    if (!smp) {
 +        VkSamplerCreateInfo sci = { VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
 +        sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
@@ -2225,13 +2394,80 @@ index 0000000..67229f7
 +        pc[6] = flare_glare_env("RECOMP_FLARE_GLARE_RADIUS", 5.0f);
 +        if (pc[4] > 0.99f)
 +            pc[4] = 0.99f;
-+        fprintf(stderr, "[flare] glare on: strength %.2f length %.0f halo %.2f radius %.0f threshold %.2f\n",
-+                pc[2], pc[3], pc[5], pc[6], pc[4]);
++        fprintf(stderr, "[flare] glare on: strength %.2f length %.0f halo %.2f radius %.0f threshold %.2f prefilter %d\n",
++                pc[2], pc[3], pc[5], pc[6], pc[4], prefilter);
 +    }
 +    pc[0] = 1.0f / (float)t->w;
 +    pc[1] = 1.0f / (float)t->h;
++    pc[8] = 1.0f / (float)s->pw;
++    pc[9] = 1.0f / (float)s->ph;
++    kx = (float)t->pw / (float)t->w;
++    ky = (float)t->ph / (float)t->h;
++    k = kx > ky ? kx : ky;
++    pc[10] = k <= 1.0f ? 1.0f : k >= 8.0f ? 8.0f : (float)(int)(k + 0.999f);
 +    end_rendering();
++    pf = prefilter;
++    if (pf && !hi) {
++        if (make_image(t->w, t->h, VK_FORMAT_B8G8R8A8_UNORM,
++                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
++                       VK_IMAGE_ASPECT_COLOR_BIT, &hi, &hv, &hm)) {
++            hw = t->w;
++            hh = t->h;
++        } else {
++            LOGE("[flare] glare prefilter image failed; unfiltered\n");
++            prefilter = pf = 0;
++        }
++    }
++    /* Made once, at the first title size; another size takes the unfiltered path
++     * (NFSU1 keeps one size for the whole run). */
++    if (pf && (hw != t->w || hh != t->h))
++        pf = 0;
++    if (pf && !flare_glare_pipe(&lay, 2))
++        pf = 0;
++    pipe = flare_glare_pipe(&lay, pf ? 1 : 0);
++    if (!pipe && pf) {
++        pf = 0;
++        pipe = flare_glare_pipe(&lay, 0);
++    }
++    if (!pipe)
++        return;
 +    barrier_all();
++    if (pf) {
++        VkPipeline hp = flare_glare_pipe(&lay, 2);
++        ca.imageView = hv;
++        ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
++        ca.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
++        ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
++        ri.renderArea.extent.width = hw;
++        ri.renderArea.extent.height = hh;
++        ri.layerCount = 1;
++        ri.colorAttachmentCount = 1;
++        ri.pColorAttachments = &ca;
++        p_begin_rendering(s_cb, &ri);
++        vkCmdBindPipeline(s_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, hp);
++        vp.x = vp.y = 0.0f;
++        vp.width = (float)hw;
++        vp.height = (float)hh;
++        vp.minDepth = 0.0f;
++        vp.maxDepth = 1.0f;
++        sc.offset.x = sc.offset.y = 0;
++        sc.extent.width = hw;
++        sc.extent.height = hh;
++        vkCmdSetViewport(s_cb, 0, 1, &vp);
++        vkCmdSetScissor(s_cb, 0, 1, &sc);
++        ii.sampler = smp;
++        ii.imageView = t->view;
++        ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
++        wr.dstBinding = 0;
++        wr.descriptorCount = 1;
++        wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
++        wr.pImageInfo = &ii;
++        p_push_desc(s_cb, VK_PIPELINE_BIND_POINT_GRAPHICS, lay, 0, 1, &wr);
++        vkCmdPushConstants(s_cb, lay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
++        vkCmdDraw(s_cb, 3, 1, 0, 0);
++        p_end_rendering(s_cb);
++        barrier_all();
++    }
 +    ca.imageView = s->view;
 +    ca.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 +    ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
@@ -2254,7 +2490,7 @@ index 0000000..67229f7
 +    vkCmdSetViewport(s_cb, 0, 1, &vp);
 +    vkCmdSetScissor(s_cb, 0, 1, &sc);
 +    ii.sampler = smp;
-+    ii.imageView = t->view;
++    ii.imageView = pf ? hv : t->view;
 +    ii.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 +    wr.dstBinding = 0;
 +    wr.descriptorCount = 1;

@@ -115,6 +115,10 @@ void nfsu1_fmv_movie(const char *xbox_path)
         if (strlen(packs[i].name)==n-4 && !strncasecmp(packs[i].name,name,n-4)) found=&packs[i];
     atomic_store(&movie,found);
     atomic_store(&reopened,1);
+    /* Decode from the opening, not the first draw: the record thread waited there
+     * 42 ms for dav1d's first 2048x1024 picture (measured on a PS5). */
+    if (found) nfsu1_fmv_video_start(found->fd,found->header.data_offset,found->header.width,
+                                     found->header.height);
 }
 
 /* A picture that repeats has an entry for each of its frames, sorted, so the next
