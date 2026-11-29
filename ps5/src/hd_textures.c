@@ -25,9 +25,10 @@ static char root[256];
  * NHD1 UI art) into RAM once, so a texture first seen in a menu or a race costs a
  * memcpy, not a disk read (a 2048x2048 NHD1 read in the frame = 180 ms spike on
  * a PS5). Records sharing a file share one copy. */
-typedef struct { void *pixels; NfsHdPixels info; } Resident;
+typedef struct { void *pixels; NfsHdPixels info; uint32_t first; } Resident;  /* first: record that owns the file */
 static Resident *resident;
 static uint32_t resident_count;
+static int resident_done;
 static void *read_pixels(const NfsHdTexture *t,NfsHdPixels *info);
 
 static void *preload(void *unused)
@@ -40,6 +41,7 @@ static void *preload(void *unused)
         uint32_t j;
         for (j=0;j<i && (strcmp(entries[j].file,entries[i].file) || entries[j].width!=entries[i].width
                          || entries[j].height!=entries[i].height);j++) ;
+        resident[i].first=j;
         if (j<i) {                       /* same file as an earlier record: share it */
             if (!(p=__atomic_load_n(&resident[j].pixels,__ATOMIC_ACQUIRE))) continue;
             resident[i].info=resident[j].info;
@@ -54,10 +56,22 @@ static void *preload(void *unused)
         bytes+=info.bytes;
     }
     fprintf(stderr,"[HD] Preloaded %u files, %llu MB\n",resident_count,(unsigned long long)(bytes>>20));
+    __atomic_store_n(&resident_done,1,__ATOMIC_RELEASE);
     return NULL;
 }
 
 uint32_t nfsu1_hd_preloaded(void) { return __atomic_load_n(&resident_count,__ATOMIC_RELAXED); }
+int nfsu1_hd_preload_done(void) { return __atomic_load_n(&resident_done,__ATOMIC_ACQUIRE); }
+uint32_t nfsu1_hd_count(void) { return entries ? count : 0; }
+uint32_t nfsu1_hd_index(const NfsHdTexture *t) { return (uint32_t)(t-entries); }
+const NfsHdTexture *nfsu1_hd_entry(uint32_t i) { return entries && i<count ? &entries[i] : NULL; }
+const void *nfsu1_hd_resident(uint32_t i,NfsHdPixels *info,uint32_t *first)
+{
+    if (!resident || i>=count || !__atomic_load_n(&resident_done,__ATOMIC_ACQUIRE)) return NULL;
+    *info=resident[i].info;
+    *first=resident[i].first;
+    return resident[i].pixels;
+}
 
 /* HD patch (tools/hdpatch): <hd>patch/ beside the hd folder holds the pack
  * with every file XORed with SHAKE-256 keyed by the original texture it replaces. All files open

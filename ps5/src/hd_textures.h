@@ -27,4 +27,12 @@ void *nfsu1_hd_load(const NfsHdTexture *texture, NfsHdPixels *info);
 void nfsu1_hd_patch_prepare(const char *game, void (*progress)(unsigned percent));
 /* Records whose file is held in RAM so far (NFSU1_HD_PRELOAD=1; NHD1 and NHD2). */
 uint32_t nfsu1_hd_preloaded(void);
+/* Once preload has read the whole pack (nfsu1_hd_preload_done), record i's pixels in RAM, not copied: they stay for
+ * the run (NULL: not in RAM). *first is the record whose file they are, i itself or an earlier record that shares
+ * the file. nv2a_vk.c makes an image of each record on the GPU from these (NFSU1_HD_GPU). */
+int nfsu1_hd_preload_done(void);
+uint32_t nfsu1_hd_count(void);
+uint32_t nfsu1_hd_index(const NfsHdTexture *texture);
+const NfsHdTexture *nfsu1_hd_entry(uint32_t i);
+const void *nfsu1_hd_resident(uint32_t i, NfsHdPixels *info, uint32_t *first);
 #endif
